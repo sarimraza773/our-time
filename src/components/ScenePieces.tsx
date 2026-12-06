@@ -1,18 +1,6 @@
 import { motion } from 'framer-motion';
 import { useId, type CSSProperties } from 'react';
-import type { OwnerId } from '../types';
 import { publicAsset } from '../lib/assets';
-
-export function PerspectiveSelector({ perspective, authenticatedPerson, onSarim, onSignOut }: { perspective: 'deena'; authenticatedPerson: OwnerId; onSarim: () => void; onSignOut: () => void }) {
-  return (
-    <aside className="perspective-card" data-perspective={perspective} aria-label="Perspective selector">
-      <button className="perspective-button active" aria-pressed="true">DEENA</button>
-      <button className="perspective-button sarim" aria-pressed="false" onClick={onSarim}>SARIM</button>
-      <span>Viewing as <b>Deena</b> · signed in as {authenticatedPerson === 'deena' ? 'Deena' : 'Sarim'}</span>
-      <button className="sign-out" onClick={onSignOut}>Sign out</button>
-    </aside>
-  );
-}
 
 export function Sticker({ src, alt, className }: { src: string; alt: string; className: string }) {
   // Decorative scene artwork keeps its original hover and press reactions.

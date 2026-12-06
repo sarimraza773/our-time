@@ -6,7 +6,7 @@ import { validateCycle, validatePeriod, type CycleSettings, type CycleSnapshot, 
 export class CycleAccessError extends Error {}
 function check(error: { code?: string } | null) {
   if (!error) return;
-  if (error.code === '42501' || error.code === 'PGRST301') throw new CycleAccessError('This tracker is available only to Deena and Sarim’s linked accounts.');
+  if (error.code === '42501' || error.code === 'PGRST301') throw new CycleAccessError('Only Deena’s account can open the private tracker.');
   if (['42P01', 'PGRST205', 'PGRST202'].includes(error.code ?? '')) throw new Error('The private tracker database update has not been installed. Your existing calendar is safe.');
   if (error.code === '40001') throw new Error('This phase plan or prediction changed in another session. Refresh before saving.');
   if (['23505', '23514', '23P01'].includes(error.code ?? '')) throw new Error('These dates conflict with a saved record or cycle setting. Refresh and check the dates.');
@@ -17,7 +17,7 @@ export function createPeriodRepository(client: SupabaseClient<Database>) {
   return {
     async load(_userId: string): Promise<CycleSnapshot> {
       const access = await client.rpc('cycle_tracker_owner_id'); check(access.error);
-      if (!access.data) throw new CycleAccessError('This tracker is available only to Deena and Sarim’s linked accounts.');
+      if (!access.data) throw new CycleAccessError('Only Deena’s account can open the private tracker.');
       const sync = await client.rpc('sync_cycle_predictions');
       const planningAvailable = !['PGRST202','42P01','PGRST205'].includes(sync.error?.code ?? '');
       if (planningAvailable) check(sync.error);

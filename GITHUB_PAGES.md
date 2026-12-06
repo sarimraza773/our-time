@@ -1,5 +1,7 @@
 # Our Time on GitHub Pages
 
+The existing repository’s December two-perspective upgrade has its own [migration and deployment checklist](TWO_PERSPECTIVES_RELEASE.md). Use that checklist to update the existing repository. The original first-publication steps below document the earlier setup.
+
 Prepared November 18, 2026. **Local preparation only.** No GitHub repository was created, no Git repository was initialized, nothing was committed/pushed/published/deployed, and no Supabase settings or database records were changed. Obtain approval before the publication steps below.
 
 ## What is prepared

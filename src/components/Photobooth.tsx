@@ -6,7 +6,7 @@ import { canvasBlob, cover, downloadBlob, filters, normalizePhoto, renderStrip, 
 import './photobooth.css';
 import { publicAsset } from '../lib/assets';
 
-export function Photobooth({ repository, calendarId, userId, person, onClose }: { repository: MemoryRepository; calendarId: string; userId: string; person: OwnerId; onClose: () => void }) {
+export function Photobooth({ repository, calendarId, userId, person, onClose, onAddToWall }: { repository: MemoryRepository; calendarId: string; userId: string; person: OwnerId; onClose: () => void; onAddToWall?: (memory: MemoryView) => void }) {
   const library = useMemories(repository, calendarId);
   const [session, setSession] = useState<{ memory?: MemoryView; together: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null); const close = useRef<HTMLButtonElement>(null);
@@ -35,12 +35,12 @@ export function Photobooth({ repository, calendarId, userId, person, onClose }: 
       <p className="booth-note" role="status">{library.loading ? 'Opening our scrapbook…' : library.connected ? 'Connected · private memories' : 'Connection interrupted · refresh to reconnect'}</p>
       {library.error && <p role="alert">{library.error} Apply the photobooth migration if this is the first visit.</p>}
       {!library.loading && !library.error && library.memories.length === 0 && <div className="scrapbook-empty">✿<h3>Room for our first little moment</h3><p>Take a strip today, or leave two frames for each other.</p></div>}
-      <div className="scrapbook-grid">{library.memories.map(memory => <MemoryCard key={memory.id} memory={memory} person={person} onJoin={() => setSession({ memory, together: true })} />)}</div>
+      <div className="scrapbook-grid">{library.memories.map(memory => <MemoryCard key={memory.id} memory={memory} person={person} onJoin={() => setSession({ memory, together: true })} onAddToWall={onAddToWall ? () => onAddToWall(memory) : undefined} />)}</div>
     </>}
   </section></div>;
 }
 
-function MemoryCard({ memory, person, onJoin }: { memory: MemoryView; person: OwnerId; onJoin: () => void }) {
+function MemoryCard({ memory, person, onJoin, onAddToWall }: { memory: MemoryView; person: OwnerId; onJoin: () => void; onAddToWall?: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null); const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
   useEffect(() => { let valid = true; setReady(false); setError(''); const staging = document.createElement('canvas'); void renderStrip(staging, memory.photos, memory).then(() => { if (valid && canvas.current) { canvas.current.width = staging.width; canvas.current.height = staging.height; canvas.current.getContext('2d')?.drawImage(staging,0,0); setReady(true); } }).catch(e => { if (valid) setError(String(e)); }); return () => { valid = false; }; }, [memory]);
@@ -50,6 +50,7 @@ function MemoryCard({ memory, person, onJoin }: { memory: MemoryView; person: Ow
     <h3>{memory.title}</h3><p>{new Date(memory.created_at).toLocaleDateString()} · {memory.mode === 'together' ? complete ? 'Together, at last ♥' : 'Waiting for ' + (memory.contributions[0]?.person_key === 'deena' ? 'Sarim' : 'Deena') : 'A little moment'}</p>
     {missing && <button className="paper-button primary" onClick={onJoin}>Add my two photos</button>}
     <button className="paper-button" disabled={!complete || !ready} onClick={() => { if (canvas.current) void canvasBlob(canvas.current).then(blob => downloadBlob(blob, `our-time-${memory.id}.png`)).catch(e => setError(String(e))); }}>Download strip</button>
+    {onAddToWall && <button className="paper-button" onClick={onAddToWall}>Add to Memory Wall</button>}
     {error && <p role="alert">{error}</p>}
   </article>;
 }
