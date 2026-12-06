@@ -21,7 +21,7 @@ function fixture(initial: Omit<CycleSnapshot, 'ownerUserId'> = { entries: [], se
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 describe('private cycle journal interactions with simulated persistence', () => {
   it('handles first-time logging, ending, editing and remount persistence', async () => {
-    const {show,repository}=fixture(); const view=show(); await screen.findByText('No periods logged yet. Only your two linked accounts can access these dates.');
+    const {show,repository}=fixture(); const view=show(); await screen.findByText('No periods logged yet.');
     fireEvent.click(screen.getByRole('button',{name:'＋ Log Period'}));
     fireEvent.change(screen.getByLabelText('Period start date'),{target:{value:'2026-03-18'}});
     fireEvent.change(screen.getByLabelText('Notes (optional)'),{target:{value:'Synthetic note'}});
@@ -55,7 +55,7 @@ describe('private cycle journal interactions with simulated persistence', () => 
     fireEvent.click(screen.getByRole('button',{name:/2026-04-02,.*estimated/})); expect(screen.getByText(/Future \/ predicted/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'Remove'})); expect(repository.deleteEntry).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button',{name:'Keep data'})); fireEvent.click(screen.getByRole('button',{name:'Delete all tracker data'}));
-    fireEvent.click(screen.getByRole('button',{name:'Confirm deletion'})); await screen.findByText('No periods logged yet. Only your two linked accounts can access these dates.'); expect(repository.deleteAll).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button',{name:'Confirm deletion'})); await screen.findByText('No periods logged yet.'); expect(repository.deleteAll).toHaveBeenCalledOnce();
   });
   it('marks a missed forecast without recording bleeding and permits a later override', async () => {
     const {show,repository}=fixture({entries:[{id:'one',user_id:'synthetic-owner',start_date:'2026-02-01',end_date:'2026-02-05',notes:'',updated_at:'v1'}],settings:{...DEFAULT_CYCLE,estimate_mode:'manual',user_id:'synthetic-owner',updated_at:'v1'}});
@@ -64,10 +64,10 @@ describe('private cycle journal interactions with simulated persistence', () => 
     await waitFor(() => expect(repository.saveSettings).toHaveBeenCalledWith('synthetic-owner',expect.objectContaining({missed_prediction_on:'2026-03-01'}),expect.anything()));
     expect(repository.saveEntry).not.toHaveBeenCalled();
   });
-  it('lets Sarim save into Deena’s shared tracker and explains both-account access', async () => {
-    const {show,repository}=fixture();show('synthetic-sarim');
+  it('saves into the owner’s tracker and explains selective sharing', async () => {
+    const {show,repository}=fixture();show();
     await screen.findByRole('button',{name:'＋ Log Period'});
-    expect(screen.getByText(/Both linked accounts can view and edit/)).toBeTruthy();
+    expect(screen.getByText(/Your records are private/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'＋ Log Period'}));fireEvent.click(screen.getByRole('button',{name:'Save period'}));
     await screen.findByText('Saved to Deena’s tracker.');
     expect(repository.saveEntry).toHaveBeenCalledWith('synthetic-owner',expect.anything(),expect.anything(),undefined);

@@ -13,6 +13,7 @@ import { useSharedCalendar } from './hooks/useSharedCalendar';
 import { cloudConfigurationError } from './lib/supabase';
 import { LoginPage, OpeningCalendar, PaperPage } from './components/LoginPage';
 import { CalendarScene } from './components/CalendarScene';
+import { YarrowPlant } from './components/YarrowPlant';
 import { EventEditor, RecurringScheduleEditor } from './components/Editors';
 import type { BotMessage } from './components/CalendarBot';
 import { Photobooth } from './components/Photobooth';
@@ -24,6 +25,15 @@ import { Bookshelf } from './components/Bookshelf';
 import { SharedDiary } from './components/SharedDiary';
 import { PeriodTracker } from './components/PeriodTracker';
 import { createPeriodRepository } from './data/periodRepository';
+import { createRelationshipRepository } from './data/relationshipRepository';
+import { RoomNavigation, RelationshipDashboard, type RoomPanel } from './components/RelationshipDashboard';
+import { MemoryWall, type BoothLink } from './components/MemoryWall';
+import { LittleLetters } from './components/LittleLetters';
+import { DailyCheckIn } from './components/DailyCheckIn';
+import { ComfortPreferences } from './components/ComfortPreferences';
+import { CycleSharing, SharedCycle } from './components/SharedCycle';
+import type { WallMemory } from './lib/relationship';
+import './components/relationship.css';
 
 export default function App() {
   const auth = useAuth();
@@ -35,20 +45,18 @@ export default function App() {
 
 function SharedPlanner({ authenticatedUserId, onSignOut, authError }: { authenticatedUserId: string; onSignOut: () => Promise<void>; authError: string }) {
   const cloud = useSharedCalendar(authenticatedUserId);
-  const [photobooth, setPhotobooth] = useState(false);
-  const [period, setPeriod] = useState(false);
+  const calendarId = cloud.snapshot?.calendar.id;
+  const [panel, setPanel] = useState<RoomPanel | null>(null);
+  const [wallSeed, setWallSeed] = useState<{ booth?: BoothLink; featured?: WallMemory }>({});
+  const openPanel = useCallback((view: RoomPanel) => { setWallSeed({}); setPanel(view); }, []);
+  const closePanel = useCallback(() => { setPanel(null); setWallSeed({}); }, []);
+  const relationship = useMemo(() => supabase && calendarId ? createRelationshipRepository(supabase, calendarId, authenticatedUserId) : null, [calendarId, authenticatedUserId]);
   const periodRepository = useMemo(() => supabase ? createPeriodRepository(supabase) : null, []);
-  const [diary, setDiary] = useState(false);
-  const closeDiary = useCallback(() => setDiary(false), []);
   const journalRepository = useMemo(() => supabase ? createJournalRepository(supabase) : null, []);
   const journal = useSharedJournal(journalRepository, cloud.snapshot?.calendar.id);
-  const closePhotobooth = useCallback(() => setPhotobooth(false), []);
   const memoryRepository = useMemo(() => supabase ? createMemoryRepository(supabase) : null, []);
-  // Visual perspective is independent from the authenticated UUID and profile.
-  const selectedPerspective: OwnerId = 'deena';
-  const trackerProfile = cloud.snapshot?.profiles.find(p => p.id === authenticatedUserId);
-  const trackerAllowed = trackerProfile?.person_key === 'deena' || trackerProfile?.person_key === 'sarim';
-  const person = cloud.snapshot?.profiles.find(p => p.id === authenticatedUserId)?.person_key ?? 'deena';
+  const profile = cloud.snapshot?.profiles.find(item => item.id === authenticatedUserId);
+  const person: OwnerId = profile?.person_key ?? 'deena';
   const nowUtc = useCurrentTime();
   const today = nowUtc.setZone(DEENA_TIMEZONE).startOf('day');
   const [day, setDay] = useState<DateTime>(today);
@@ -65,16 +73,22 @@ function SharedPlanner({ authenticatedUserId, onSignOut, authError }: { authenti
     const listener = (event: KeyboardEvent) => {
       const typing = (event.target as HTMLElement)?.matches?.('input,textarea,select,[contenteditable=true]');
       if (event.key === 'Escape' && !cloud.saving) { setFullscreen(false); setDrawer(null); setEventEditor({ open: false }); setRuleEditor({ open: false }); cloud.cancelImport(); }
-      if (event.key.toLowerCase() === 'f' && !typing && !photobooth && !diary && !period) { event.preventDefault(); setFullscreen(value => !value); }
+      if (event.key.toLowerCase() === 'f' && !typing && !panel) { event.preventDefault(); setFullscreen(value => !value); }
     };
     addEventListener('keydown', listener); return () => removeEventListener('keydown', listener);
-  }, [cloud.saving, photobooth, diary, period]);
+  }, [cloud.saving, panel]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 2600); return () => clearTimeout(timer); }, [toast]);
 
   const dayEvents = useMemo(() => {
     const { start, end } = dayWindow(day, DEENA_TIMEZONE);
     return resolveEventsForRange({ ...scheduleSource, rangeStart: start, rangeEnd: end });
   }, [scheduleSource, day]);
+  const upcoming = useMemo(() => {
+    if (panel !== 'world') return [];
+    const events = resolveEventsForRange({ ...scheduleSource, rangeStart: nowUtc, rangeEnd: nowUtc.plus({ days: 14 }) });
+    return events.filter(event => ['sharedTime', 'dateNight', 'call'].includes(event.category) && DateTime.fromISO(event.startUtc) >= nowUtc)
+      .sort((a, b) => DateTime.fromISO(a.startUtc).toMillis() - DateTime.fromISO(b.startUtc).toMillis()).slice(0, 5);
+  }, [panel, scheduleSource, nowUtc]);
   const mutualSlots = useMemo(() => calculateMutualFreeSlots(dayEvents, day, DEENA_TIMEZONE, 45), [dayEvents, day]);
   const studySlots = useMemo(() => calculateStudyTogetherSlots(dayEvents), [dayEvents]);
   const deenaStatus = useMemo(() => getCurrentScheduleStatus({ ...scheduleSource, ownerId: 'deena', nowUtc }), [scheduleSource, nowUtc]);
@@ -101,19 +115,22 @@ function SharedPlanner({ authenticatedUserId, onSignOut, authError }: { authenti
   };
   const eventSeries = rules.find(rule => rule.id === eventEditor.event?.recurringRuleId);
   if (cloud.loading) return <OpeningCalendar />;
-  if (!cloud.snapshot) return <PaperPage><p className="cloud-error" role="alert">{cloud.error || 'The shared calendar is not available yet.'}</p>
+  if (!cloud.snapshot || !profile) return <PaperPage><p className="cloud-error" role="alert">{cloud.error || 'The shared calendar is not available yet.'}</p>
     {authError && <p role="alert">{authError}</p>}<button className="paper-button" onClick={cloud.retry}>Retry</button> <button className="paper-button" onClick={onSignOut}>Sign Out</button></PaperPage>;
 
-  return <>
-    <div inert={photobooth || diary || period}>
-    <CalendarScene onPeriodTracker={trackerAllowed ? () => setPeriod(true) : undefined} bookshelf={<Bookshelf books={journal.books} loading={journal.loading} saving={journal.saving} error={journal.loadError || journal.saveError} onSave={journal.saveBook} onOpen={() => setDiary(true)} onRefresh={journal.refresh} />} perspective={selectedPerspective} authenticatedPerson={person} day={day} today={today} nowUtc={nowUtc} deenaStatus={deenaStatus} sarimStatus={sarimStatus} events={dayEvents} rules={rules} mutualSlots={mutualSlots} studySlots={studySlots} botMessages={botMessages} isFullscreen={fullscreen} drawer={drawer} toast={toast}
+  const date = today.toISODate()!;
+  return <div className="our-time-room" data-perspective={person}>
+    <div inert={panel !== null}>
+    {!fullscreen && <RoomNavigation person={person} onOpen={openPanel} onSignOut={onSignOut}
+      onCalendar={() => { const calendar = document.getElementById('shared-calendar'); calendar?.scrollIntoView?.({ block: 'start' }); calendar?.focus({ preventScroll: true }); }} />}
+    <CalendarScene onPeriodTracker={() => openPanel('period')} bookshelf={<Bookshelf books={journal.books} loading={journal.loading} saving={journal.saving} error={journal.loadError || journal.saveError} onSave={journal.saveBook} onOpen={() => openPanel('diary')} onRefresh={journal.refresh} />} perspective={person} day={day} today={today} nowUtc={nowUtc} deenaStatus={deenaStatus} sarimStatus={sarimStatus} events={dayEvents} rules={rules} mutualSlots={mutualSlots} studySlots={studySlots} botMessages={botMessages} isFullscreen={fullscreen} drawer={drawer} toast={toast}
+      yarrow={person === 'deena' && <YarrowPlant userId={authenticatedUserId} localDate={nowUtc.setZone(profile.timezone).toISODate() ?? date} />}
       onSelectDay={setDay} onToday={() => { setDay(DateTime.now().setZone(DEENA_TIMEZONE).startOf('day')); setToast('Back to today 🌸'); }}
       onEditEvent={event => { cloud.clearError(); setEventEditor({ open: true, event }); }} onAddEvent={() => { cloud.clearError(); setEventEditor({ open: true }); }}
       onToggleRule={id => { const rule = rules.find(r => r.id === id); if (rule) void cloud.saveRule({ ...rule, active: !rule.active }, true); }}
       onEditRule={rule => { cloud.clearError(); setRuleEditor({ open: true, rule }); }} onDeleteRule={id => { void cloud.deleteRule(id); }} onAddRule={() => { cloud.clearError(); setRuleEditor({ open: true }); }}
       onAskBot={text => setQuestions(current => [...current, { id: crypto.randomUUID(), text }])} onToggleFullscreen={() => setFullscreen(value => !value)} onDrawer={setDrawer}
-      onRefresh={cloud.retry} onSarim={() => setToast('Sarim’s perspective is coming next 💙')} onSignOut={onSignOut} />
-    <button className="paper-button photobooth-entry" onClick={() => setPhotobooth(true)}>▣ Photobooth &amp; Memories</button>
+      onRefresh={cloud.retry} />
     <aside className={`sync-note ${cloud.error || authError ? 'has-error' : ''}`} aria-live="polite">
       <span>✿ {cloud.connection}</span><small>Signed in as {person === 'deena' ? 'Deena' : 'Sarim'}</small>
       {(cloud.error || authError) && <><p role="alert">{authError || cloud.error}</p><button onClick={cloud.retry}>Retry connection</button></>}
@@ -130,8 +147,20 @@ function SharedPlanner({ authenticatedUserId, onSignOut, authError }: { authenti
       onClose={() => { if (!cloud.saving) setEventEditor({ open: false }); }} />}</AnimatePresence>
     <AnimatePresence>{ruleEditor.open && <RecurringScheduleEditor rule={ruleEditor.rule} ownerId={person} pending={cloud.saving} error={cloud.error} onSave={saveRule} onClose={() => { if (!cloud.saving) setRuleEditor({ open: false }); }} />}</AnimatePresence>
     </div>
-    {photobooth && memoryRepository && <Photobooth repository={memoryRepository} calendarId={cloud.snapshot.calendar.id} userId={authenticatedUserId} person={person} onClose={closePhotobooth} />}
-    {period && trackerAllowed && periodRepository && <PeriodTracker repository={periodRepository} userId={authenticatedUserId} today={today.toISODate()!} onClose={() => setPeriod(false)} />}
-    {diary && <SharedDiary journal={journal} profiles={cloud.snapshot.profiles} onClose={closeDiary} />}
-  </>;
+    {panel === 'booth' && memoryRepository && <Photobooth repository={memoryRepository} calendarId={cloud.snapshot.calendar.id} userId={authenticatedUserId} person={person} onClose={closePanel}
+      onAddToWall={relationship ? memory => { setWallSeed({ booth: { id: memory.id, title: memory.title, day: DateTime.fromISO(memory.created_at).setZone(DEENA_TIMEZONE).toISODate()!, frame: memory.frame } }); setPanel('wall'); } : undefined} />}
+    {panel === 'diary' && <SharedDiary journal={journal} profiles={cloud.snapshot.profiles} onClose={closePanel} />}
+    {panel === 'period' && person === 'deena' && periodRepository && <PeriodTracker repository={periodRepository} userId={authenticatedUserId} today={date} onClose={closePanel}
+      relationship={relationship ?? undefined} onCheckIns={() => openPanel('check-in')} onSharing={() => openPanel('sharing')} />}
+    {relationship && <>
+      {panel === 'wall' && <MemoryWall repository={relationship} user={authenticatedUserId} today={date} {...wallSeed} onClose={closePanel} />}
+      {(panel === 'letters' || panel === 'compose') && <LittleLetters key={panel} repository={relationship} user={authenticatedUserId} profiles={cloud.snapshot.profiles} compose={panel === 'compose'} onClose={closePanel} />}
+      {panel === 'check-in' && person === 'deena' && <DailyCheckIn repository={relationship} today={date} onClose={closePanel} />}
+      {panel === 'comfort' && person === 'deena' && <ComfortPreferences repository={relationship} onClose={closePanel} />}
+      {panel === 'sharing' && person === 'deena' && <CycleSharing repository={relationship} onClose={() => openPanel('period')} />}
+      {(panel === 'period' || panel === 'support') && person === 'sarim' && <SharedCycle repository={relationship} supportFirst={panel === 'support'} onClose={closePanel} onLetter={() => openPanel('compose')} />}
+      {panel === 'world' && <RelationshipDashboard repository={relationship} periodRepository={periodRepository} user={authenticatedUserId} person={person} today={date} upcoming={upcoming}
+        onOpen={openPanel} onMemory={featured => { setWallSeed({ featured }); setPanel('wall'); }} onClose={closePanel} />}
+    </>}
+  </div>;
 }

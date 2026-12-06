@@ -5,11 +5,14 @@ import { usePeriodTracker } from '../hooks/usePeriodTracker';
 import { addDays, cycleModel, cycleToday, dateOnly, daysBetween, DEFAULT_CYCLE, PHASES, prettyDate, type CycleSettings, type PeriodDraft, type PeriodEntry } from '../lib/period';
 import { PhasePlanner } from './PhasePlanner';
 import { PredictedPeriodLog } from './PredictedPeriodLog';
+import type { RelationshipRepository } from '../data/relationshipRepository';
+import { CycleCheckIn } from './DailyCheckIn';
 import './period.css';
 
 type SettingsDraft = Omit<CycleSettings, 'user_id' | 'updated_at'>;
-export function PeriodTracker({ repository, userId, onClose, today = cycleToday() }: {
+export function PeriodTracker({ repository, userId, onClose, today = cycleToday(), relationship, onCheckIns, onSharing }: {
   repository: PeriodRepository; userId: string; onClose: () => void; today?: string;
+  relationship?: RelationshipRepository; onCheckIns?: () => void; onSharing?: () => void;
 }) {
   const tracker = usePeriodTracker(repository, userId);
   const { snapshot, loading, saving, error, denied } = tracker;
@@ -22,6 +25,7 @@ export function PeriodTracker({ repository, userId, onClose, today = cycleToday(
   const [removing, setRemoving] = useState<PeriodEntry | 'all' | null>(null), [notice, setNotice] = useState('');
   const [predictionReset, setPredictionReset] = useState(0);
   const [dirty, setDirty] = useState(false);
+  const [showCheckIns, setShowCheckIns] = useState(false);
   const root = useRef<HTMLElement>(null), close = useRef<HTMLButtonElement>(null), closeRef = useRef(() => {});
   const canLeave = () => !saving && (!dirty || window.confirm('Discard unsaved tracker changes?'));
   closeRef.current = () => { if (canLeave()) onClose(); };
@@ -86,7 +90,11 @@ export function PeriodTracker({ repository, userId, onClose, today = cycleToday(
     <section className="cycle-book" role="dialog" aria-modal="true" aria-labelledby="cycle-title" ref={root}>
       <header className="cycle-header"><div><p className="eyebrow">✿ A little space for yourself</p><h2 id="cycle-title">Period Tracker</h2><p>Deena’s cycle journal</p></div>
         <button ref={close} className="cycle-close" aria-label="Close Period Tracker" disabled={saving} onClick={() => closeRef.current()}>×</button></header>
-      <p className="cycle-privacy">♧ Shared with Deena and Sarim. Both linked accounts can view and edit; nothing is added to your shared calendar.</p>
+      <p className="cycle-privacy">♧ Your records are private. You can share selected cycle details with Sarim.</p>
+      {relationship && <div className="cycle-toolbar">
+        <button className="paper-button" onClick={() => { if (canLeave()) onSharing?.(); }}>Manage cycle sharing</button>
+        <button className="paper-button" onClick={() => { if (canLeave()) onCheckIns?.(); }}>See My Check-Ins</button>
+      </div>}
       {loading && <p role="status">Opening Deena’s journal…</p>}
       {error && <div className="cycle-error" role="alert"><p>{error}</p><button className="paper-button" disabled={saving} onClick={() => { void tracker.refresh(); }}>Retry / Refresh</button></div>}
       {snapshot && !denied && <>
@@ -148,16 +156,20 @@ export function PeriodTracker({ repository, userId, onClose, today = cycleToday(
           })}</div><p className="cycle-muted">Solid border: recorded bleeding · Dashed border: estimated phase · ✎ Manual forecast adjustment</p>
           <article className="cycle-inspection" aria-live="polite"><h4>{prettyDate(selected)}</h4><p>{inspect.recorded ? 'Recorded period' : inspect.phase ? `${PHASES[inspect.phase].label} (${inspect.manual ? 'Manually set' : inspect.automatic ? 'Automatic prediction' : 'Estimated'})` : 'Phase uncertain'}{inspect.cycleDay ? ` · Cycle day ${inspect.cycleDay}` : ''}</p><p>{selected > today ? 'Future / predicted' : 'Historical / today'}{inspect.adjusted ? ' · Manual forecast adjustment applies' : ''}{inspect.ongoing ? ' · Period ongoing' : ''}</p></article>
         </section>
+        {relationship && <section className="cycle-inspection">
+          <label className="cycle-check"><input type="checkbox" checked={showCheckIns} onChange={event => setShowCheckIns(event.target.checked)} />Show my check-in for the selected date</label>
+          {showCheckIns && <CycleCheckIn repository={relationship} day={selected} />}
+        </section>}
         {snapshot.planningAvailable !== false && <PredictedPeriodLog predictions={snapshot.predictions ?? []} starts={model.records.length} enabled={model.settings.auto_log_predictions} today={today} saving={saving} onDirty={setDirty} resetKey={predictionReset} onBegin={()=>{if(!canLeave())return false;setPanel(null);return true;}}
           onConfirm={(prediction,draft) => tracker.mutate(() => repository.confirmPrediction(prediction,draft,snapshot.entries))}
           onDismiss={prediction => tracker.mutate(() => repository.dismissPrediction(prediction))}/>}
-        <section className="cycle-history"><h3>Recorded periods</h3>{!model.records.length && <p>No periods logged yet. Only your two linked accounts can access these dates.</p>}
+        <section className="cycle-history"><h3>Recorded periods</h3>{!model.records.length && <p>No periods logged yet.</p>}
           {[...model.records].reverse().map(entry => <article key={entry.id}><div><strong>{prettyDate(entry.start_date)} – {entry.end_date ? prettyDate(entry.end_date) : 'Ongoing'}</strong><p>{entry.end_date ? `${daysBetween(entry.start_date, entry.end_date) + 1} recorded days` : 'Add an end date when ready'} · Actual record</p>{entry.notes && <p className="cycle-notes">{entry.notes}</p>}</div><button className="paper-button" disabled={saving} onClick={() => beginLog(entry)}>{entry.end_date ? 'Edit' : 'Mark ended / Edit'}</button><button className="cycle-remove" disabled={saving} onClick={() => setRemoving(entry)}>Remove</button></article>)}
           {model.lengths.length > 0 && <p className="cycle-muted">Prior cycle lengths: {model.lengths.join(', ')} days (oldest first).</p>}
         </section>
         <footer className="cycle-footer"><p>Calendar dates cannot confirm ovulation or biological phases. This tracker is not a reliable method of contraception or a pregnancy diagnosis. <a href="https://www.nhs.uk/conditions/periods/fertility-in-the-menstrual-cycle/" target="_blank" rel="noreferrer">About cycle estimates</a></p>
           <button className="cycle-remove" disabled={saving} onClick={() => setRemoving('all')}>Delete all tracker data</button><button className="paper-button" disabled={saving} onClick={() => { void tracker.refresh(); }}>Refresh tracker</button></footer>
-        {removing && <section className="cycle-confirm" role="alertdialog" aria-modal="true" aria-labelledby="cycle-delete-title"><h3 id="cycle-delete-title">{removing === 'all' ? 'Delete all tracker data?' : 'Remove this period record?'}</h3><p>{removing === 'all' ? 'All period records, phase plans, predicted logs, notes, settings and overrides will be permanently deleted.' : 'This deletes only the selected actual record and recalculates estimates.'}</p><div className="cycle-actions"><button className="paper-button" disabled={saving} onClick={() => setRemoving(null)}>Keep data</button><button className="paper-button" disabled={saving} onClick={async () => {
+        {removing && <section className="cycle-confirm" role="alertdialog" aria-modal="true" aria-labelledby="cycle-delete-title"><h3 id="cycle-delete-title">{removing === 'all' ? 'Delete all tracker data?' : 'Remove this period record?'}</h3><p>{removing === 'all' ? 'All period records, phase plans, predicted logs, notes, settings and overrides will be permanently deleted. Sharing choices will be reset.' : 'This deletes only the selected actual record and recalculates estimates.'}</p><div className="cycle-actions"><button className="paper-button" disabled={saving} onClick={() => setRemoving(null)}>Keep data</button><button className="paper-button" disabled={saving} onClick={async () => {
           if (await tracker.mutate(() => removing === 'all' ? repository.deleteAll() : repository.deleteEntry(snapshot.ownerUserId, removing))) { setRemoving(null); setPanel(null); setDraft(null); setPredictionReset(n=>n+1); setDirty(false); setNotice('Deleted from Deena’s tracker.'); }
         }}>Confirm deletion</button></div></section>}
         {saving && <p role="status">Saving to Deena’s tracker…</p>}

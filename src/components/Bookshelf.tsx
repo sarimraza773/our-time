@@ -6,7 +6,7 @@ export function Bookshelf({ books, loading, saving, error, onSave, onOpen, onRef
   books: BookTitle[]; loading: boolean; saving: boolean; error: string;
   onSave: (key: BookKey, title: string) => Promise<boolean>; onOpen: () => void; onRefresh: () => void;
 }) {
-  return <aside className="book-stack" aria-label="Our shared bookshelf">
+  return <aside id="shared-bookshelf" tabIndex={-1} className="book-stack" aria-label="Our shared bookshelf">
     {BOOKS.map((book, index) => <BookSpine key={book.key} bookKey={book.key} title={books.find(b => b.book_key === book.key)?.title ?? book.title}
       diary={index === 0} disabled={loading || saving} onSave={onSave} onOpen={onOpen} />)}
     <p className="bookshelf-note" role="status">{loading ? 'Opening our bookshelf…' : saving ? 'Saving to our bookshelf…' : '✿ Titles are ours to change'}</p>

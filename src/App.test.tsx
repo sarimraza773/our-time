@@ -23,7 +23,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe('existing UI with the cloud hook boundary mocked', () => {
-  it('keeps the blue scene sticker outside the clipping paper and preserves all four decorative artworks', () => {
+  it('keeps the blue scene sticker outside the clipping paper and preserves all four decorative artworks for Deena', () => {
+    controls.auth.session = { user: { id: users.deena } };
     const view = render(<App />);
     const blue = view.container.querySelector<HTMLImageElement>('.sticker-rupert')!;
     expect(blue.closest('.calendar-paper')).toBeNull();
@@ -31,6 +32,11 @@ describe('existing UI with the cloud hook boundary mocked', () => {
     expect(blue.getAttribute('src')).toBe('/assets/sticker-rupert.jpeg');
     expect([...view.container.querySelectorAll('.sticker')].every(image => image.classList.contains('sticker-decorative'))).toBe(true);
     expect(view.container.querySelectorAll('.sticker')).toHaveLength(4);
+    const plant = screen.getByRole('complementary', { name: 'Yarrow plant' });
+    expect(plant.parentElement?.classList.contains('room-shell')).toBe(true);
+    expect(plant.closest('.calendar-wrap')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Bookshelf' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open shared diary' })).toBeDefined();
   });
   it('opens the top book, makes the room inert, and restores it on close', () => {
     const view = render(<App />);
@@ -55,16 +61,32 @@ describe('existing UI with the cloud hook boundary mocked', () => {
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Sarim' })).toBeNull();
   });
-  it('keeps Deena perspective while identifying Sarim, and preserves F/Escape/Today', () => {
+  it('chooses Sarim’s room from his authenticated profile and preserves F/Escape/Today', () => {
     const view = render(<App />);
-    expect(screen.getByText(/signed in as Sarim/).textContent).toContain('Viewing as Deena');
-    fireEvent.click(screen.getByRole('button', { name: 'SARIM' }));
-    expect(screen.getByText('Sarim’s perspective is coming next 💙')).toBeDefined();
+    expect(view.container.querySelector('[data-perspective="sarim"] .gaming-jersey')?.textContent).toContain('DE BRUYNE17');
+    expect(view.container.querySelector('.calendar-wrap > .gaming-room-art')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'My Little Yarrow' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Bookshelf' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'My Daily Check-In' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Support Deena' })).toBeDefined();
     fireEvent.keyDown(window, { key: 'f' }); expect(view.container.querySelector('.is-fullscreen')).not.toBeNull();
     fireEvent.keyDown(window, { key: 'Escape' }); expect(view.container.querySelector('.is-fullscreen')).toBeNull();
     fireEvent.click(screen.getByLabelText('Next day'));
     fireEvent.click(screen.getAllByRole('button', { name: 'Today' })[0]);
     expect(screen.getByRole('heading', { name: /Today/ })).toBeDefined();
+  });
+  it('fails closed without a profile and restores the account theme after remount', () => {
+    const view = render(<App />);
+    expect(view.container.querySelector('[data-perspective="sarim"]')).not.toBeNull();
+    view.unmount();
+    history.replaceState(null, '', '/?perspective=deena');
+    const refreshed = render(<App />);
+    expect(refreshed.container.querySelector('[data-perspective="sarim"]')).not.toBeNull();
+    history.replaceState(null, '', '/');
+    controls.auth.session = { user: { id: 'unlinked-user' } };
+    refreshed.rerender(<App />);
+    expect(screen.queryByRole('button', { name: 'Period Tracker' })).toBeNull();
+    expect(screen.queryByLabelText('Daily schedule')).toBeNull();
   });
   it('keeps an unsaved editor open on failure and closes only after confirmed save', async () => {
     const save = vi.fn(async () => false); controls.cloud.saveEvent = save;
@@ -143,9 +165,9 @@ describe('existing UI with the cloud hook boundary mocked', () => {
     expect(controls.cloud.saveEvent).not.toHaveBeenCalled();
   });
 
-  it('shows the tracker for both authenticated linked profiles, not an unknown perspective', () => {
+  it('shows the account-specific tracker shortcut for each authenticated profile', () => {
     const view = render(<App />);
-    expect(screen.getByRole('button', {name: '✿ Period Tracker'})).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'Deena’s Period Tracker'})).toBeTruthy();
     controls.auth.session = {user: {id: users.deena}}; view.rerender(<App />);
     expect(screen.getByRole('button', {name: '✿ Period Tracker'})).toBeTruthy();
     controls.auth.session = {user: {id: 'unknown-user'}}; view.rerender(<App />);

@@ -1,3 +1,4 @@
+import type { CheckIn, ComfortContent, ComfortPreference, CyclePermissions, Letter, LetterContent, WallContent, WallMemory } from '../lib/relationship';
 import type { PhasePlan, CyclePrediction } from '../lib/cyclePlanning';
 import type { PeriodEntry, CycleSettings } from '../lib/period';
 import type { EventCategory, EventColor, OwnerId, RecurrencePattern } from '../types';
@@ -33,6 +34,13 @@ type Table<Row, Insert> = { Row: Row; Insert: Insert; Update: Partial<Insert>; R
 export type Database = {
   public: {
     Tables: {
+      daily_check_ins: Table<CheckIn, Omit<CheckIn, 'user_id'>>;
+      comfort_preferences: Table<ComfortPreference, ComfortContent>;
+      cycle_sharing: Table<CyclePermissions & { user_id: string }, CyclePermissions>;
+      memory_wall: Table<WallMemory, WallContent & Pick<WallMemory, 'id' | 'calendar_id' | 'source_id' | 'media_paths'>>;
+      memory_wall_favorites: Table<{ memory_id: string; user_id: string }, { memory_id: string }>;
+      little_letters: Table<Letter, LetterContent & Pick<Letter, 'id' | 'calendar_id' | 'recipient_id'>>;
+      little_letter_favorites: Table<{ letter_id: string; user_id: string }, { letter_id: string }>;
       cycle_phase_plans: Table<PhasePlan, never>;
       cycle_predictions: Table<CyclePrediction, never>;
       period_entries: Table<PeriodEntry, Omit<PeriodEntry, 'updated_at'>>;
@@ -50,6 +58,8 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      read_shared_cycle: { Args: { p_calendar_id: string }; Returns: Json };
+      open_little_letter: { Args: { p_id: string }; Returns: Letter };
       sync_cycle_predictions: { Args: Record<string, never>; Returns: undefined };
       save_cycle_phase_plan: { Args: { p_cycle_start: string; p_phases: Json; p_use_for_future: boolean; p_expected_updated_at: string | null }; Returns: undefined };
       delete_cycle_phase_plan: { Args: { p_cycle_start: string; p_expected_updated_at: string }; Returns: undefined };
